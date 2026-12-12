@@ -231,13 +231,32 @@
     };
   }
 
+  // Long names wrap onto several short lines instead of being skipped (opts.wrap).
+  function wrapLabel(text, max) {
+    const lines = [];
+    for (const word of String(text).split(' ')) {
+      const last = lines.length - 1;
+      if (last >= 0 && (lines[last] + ' ' + word).length <= max) lines[last] += ' ' + word;
+      else lines.push(word);
+    }
+    return lines;
+  }
+
   function categoryAxis(t, opts) {
+    const ticks = { color: t.ink2, autoSkip: !opts.wrap, maxRotation: opts.wrap ? 90 : 0, minRotation: 0, font: { size: 12, weight: '600' }, padding: 6 };
+    // Wrap when each name has room; on a narrow chart keep the full name and let Chart.js rotate it.
+    if (opts.wrap) {
+      ticks.callback = function (value) {
+        const label = this.getLabelForValue(value);
+        return this.width / Math.max(1, this.ticks.length) >= 64 ? wrapLabel(label, 9) : label;
+      };
+    }
     return {
       stacked: !!opts.stacked,
       position: opts.position,
       grid: { display: false },
       border: { display: false },
-      ticks: { color: t.ink2, autoSkip: true, maxRotation: 0, font: { size: 12, weight: '600' }, padding: 6 },
+      ticks,
     };
   }
 
@@ -279,7 +298,7 @@
         },
         scales: horizontal
           ? { x: valueAxis(t, fmt, Object.assign({}, opts, { reverse: true })), y: categoryAxis(t, { stacked, position: 'right' }) }
-          : { x: categoryAxis(t, { stacked }), y: valueAxis(t, fmt, opts) },
+          : { x: categoryAxis(t, { stacked, wrap: !!opts.wrapLabels }), y: valueAxis(t, fmt, opts) },
       },
     });
   }

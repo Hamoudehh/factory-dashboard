@@ -800,7 +800,7 @@
         <div class="charts">
           ${panel('ch-m-oee', `OEE יומי – ${m.name}`, `${trendLabel(c)} · צבע לפי מצב מול היעד`, { stat: { value: fmt.pct(s.oee), label: 'OEE בתקופה' }, legend: statusLegend([`מעל ${fmt.pct(t.oee, 0)}`, `${fmt.pct(t.oeeWarn, 0)}–${fmt.pct(t.oee, 0)}`, `מתחת ל-${fmt.pct(t.oeeWarn, 0)}`]) })}
           ${panel('ch-m-cartons', `קרטונים ליום – ${m.name}`, trendLabel(c), { stat: { value: fmt.int(cartons), label: 'קרטונים בתקופה' } })}
-          ${panel('ch-m-products', 'קרטונים לפי מוצר', periodLabel(c), { tall: byProduct.length > 6 })}
+          ${panel('ch-m-products', 'קרטונים לפי מוצר', periodLabel(c))}
           ${panel('ch-m-down', 'דקות השבתה לפי סיבה', periodLabel(c), { stat: { value: fmt.int(s.downMinutes), label: 'דקות השבתה' } })}
         </div>
       </section>
@@ -824,7 +824,7 @@
         dailyOeeChart(c, 'ch-m-oee', m.id);
         cartonsChart(c, 'ch-m-cartons', [m.id], c.s.productionLogs.filter((l) => l.machineId === m.id && K.inRange(l.date, c.trend)));
         const bp = byProduct.filter((r) => r.good > 0).sort((a, b) => b.cartons - a.cartons);
-        drawChart('ch-m-products', 'bar', bp.map((r) => r.name), [{ label: 'קרטונים', color: machineColor(m.id), data: bp.map((r) => Math.round(r.cartons)) }], { horizontal: true, legend: false, fmt: (v) => `${fmt.int(v)} קר'`, valueFmt: (v) => fmt.int(v) });
+        drawChart('ch-m-products', 'bar', bp.map((r) => r.name), [{ label: 'קרטונים', color: machineColor(m.id), data: bp.map((r) => Math.round(r.cartons)) }], { wrapLabels: true, legend: false, fmt: (v) => `${fmt.int(v)} קר'`, valueFmt: (v) => fmt.int(v) });
         downtimeChart(c, 'ch-m-down', logs);
       },
     };
