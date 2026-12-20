@@ -84,13 +84,14 @@
   function openForm(name) {
     const s = api.state;
     const today = api.today();
+    const workDay = K.entryDate(today, C.workDays); // R-03: Saturday opens on Friday
     if (name === 'production') {
       const m = S.lastMachine;
-      S.production = { date: today, machineId: m, productId: firstProduct(s, m), plannedUnits: '', goodUnits: '', scrapUnits: '', plannedMinutes: shiftMinutes(today, false), downtimes: [], workerIds: [], note: '', errors: {} };
+      S.production = { date: workDay, machineId: m, productId: firstProduct(s, m), plannedUnits: '', goodUnits: '', scrapUnits: '', plannedMinutes: shiftMinutes(workDay, false), downtimes: [], workerIds: [], note: '', errors: {} };
       S.production.workerIds = suggestWorkers(s, S.production);
     }
-    if (name === 'attendance') S.attendance = newAttendanceDraft(s, today);
-    if (name === 'move') S.move = { date: today, itemId: (activeOnly(s.items)[0] || {}).id || '', type: 'in', qty: '', note: '', errors: {} };
+    if (name === 'attendance') S.attendance = newAttendanceDraft(s, workDay);
+    if (name === 'move') S.move = { date: workDay, itemId: (activeOnly(s.items)[0] || {}).id || '', type: 'in', qty: '', note: '', errors: {} };
     if (name === 'count') S.count = { date: today, itemId: (activeOnly(s.items)[0] || {}).id || '', qty: '', errors: {} };
     api.ui.entryForm = name;
     api.render();
@@ -208,8 +209,9 @@
     const reasons = C.downtimeReasons;
     const regular = shiftMinutes(d.date, false);
     const extended = shiftMinutes(d.date, true);
-    const presets = [[regular, `עד ${isShortDay(d.date) ? sh.fridayEnd : sh.end}`]];
-    if (extended > regular) presets.push([extended, `עד ${sh.extendedEnd}`]);
+    const closed = K.closedDayError(d.date, C.workDays);
+    const presets = closed ? [] : [[regular, `עד ${isShortDay(d.date) ? sh.fridayEnd : sh.end}`]];
+    if (!closed && extended > regular) presets.push([extended, `עד ${sh.extendedEnd}`]);
     const dtRows = d.downtimes.map((dt, i) => `
       <div class="dt-row">
         <select class="cell-input" data-dt-reason="${i}" aria-label="סיבת השבתה ${i + 1}">${reasons.map((r) => `<option value="${r.id}"${r.id === dt.reason ? ' selected' : ''}>${r.name}</option>`).join('')}</select>
@@ -231,7 +233,7 @@
           </div>
         </div>
         <div class="field${inv(e, 'plannedMinutes')}"><span class="label">זמן עבודה על המוצר</span>
-          <div class="seg" role="group" aria-label="זמן עבודה">${presets.map(([min, label]) => `<button type="button" data-f-minutes="${min}" aria-pressed="${Number(d.plannedMinutes) === min}">${label} · ${min} דק'</button>`).join('')}</div>
+          ${closed ? `<p class="hint">${api.esc(closed)}</p>` : ''}<div class="seg" role="group" aria-label="זמן עבודה">${presets.map(([min, label]) => `<button type="button" data-f-minutes="${min}" aria-pressed="${Number(d.plannedMinutes) === min}">${label} · ${min} דק'</button>`).join('')}</div>
           <div class="fields" style="margin-top:6px">${numField('plannedMinutes', 'או הזן דקות', d.plannedMinutes, {}, { hint: 'אם יוצרו כמה מוצרים באותו יום, חלק את הדקות בין הדיווחים' })}</div>
           ${err(e, 'plannedMinutes')}
         </div>
@@ -274,7 +276,7 @@
         root.querySelectorAll('[data-f]').forEach((el) => el.addEventListener('change', () => {
           d[el.dataset.f] = el.value;
           if (el.dataset.f === 'date') {
-            d.plannedMinutes = shiftMinutes(d.date, false);
+            d.plannedMinutes = K.closedDayError(d.date, C.workDays) ? '' : shiftMinutes(d.date, false);
             if (!d.workerIds.length) d.workerIds = suggestWorkers(s, d);
             api.render();
           }
@@ -324,12 +326,13 @@
     const maxMinutes = shiftMinutes(log.date || api.today(), true);
     if (!log.date) e.date = 'בחר תאריך';
     else if (log.date > api.today()) e.date = 'אי אפשר לדווח על תאריך עתידי';
+    else if (K.closedDayError(log.date, C.workDays)) e.date = K.closedDayError(log.date, C.workDays);
     if (!byId(s.machines, log.machineId)) e.machineId = 'בחר מכונה';
     if (!log.productId || !byId(s.products, log.productId)) e.productId = 'בחר מוצר';
     if (!isWhole(log.plannedUnits)) e.plannedUnits = 'הזן מספר שלם, 0 או יותר';
     if (!isWhole(log.goodUnits)) e.goodUnits = 'הזן מספר שלם, 0 או יותר';
     if (log.scrapUnits != null && !isWhole(log.scrapUnits)) e.scrapUnits = 'הזן מספר שלם, 0 או יותר';
-    if (!isWhole(log.plannedMinutes) || log.plannedMinutes < 1 || log.plannedMinutes > maxMinutes) e.plannedMinutes = `הזן בין 1 ל-${maxMinutes} דקות`;
+    if (!K.closedDayError(log.date, C.workDays) && (!isWhole(log.plannedMinutes) || log.plannedMinutes < 1 || log.plannedMinutes > maxMinutes)) e.plannedMinutes = `הזן בין 1 ל-${maxMinutes} דקות`;
     if (log.downtimes.some((x) => !isWhole(x.minutes) || x.minutes < 1)) e.downtimes = 'בכל שורת השבתה הזן דקות (מספר שלם גדול מ-0), או הסר את השורה';
     else if (!e.plannedMinutes && K.logDowntime(log) > log.plannedMinutes) e.downtimes = `סך ההשבתות (${K.logDowntime(log)} דק') גדול מזמן העבודה (${log.plannedMinutes} דק')`;
     return { e, log };
@@ -378,6 +381,7 @@
     const presentCount = workers.filter((w) => d.rows[w.id].status === 'present').length;
     const lateCount = workers.filter((w) => d.rows[w.id].status === 'present' && d.rows[w.id].late).length;
     const short = isShortDay(d.date);
+    const closed = K.closedDayError(d.date, C.workDays);
     const rows = workers.map((w) => {
       const r = d.rows[w.id];
       return `<div class="att-row" data-status="${r.status}">
@@ -396,11 +400,11 @@
         ${formHead('<span id="att-title">נוכחות יומית</span>')}
         <div class="fields">
           <div class="field${inv(e, 'date')}"><label for="f-att-date">תאריך</label><input type="date" id="f-att-date" max="${api.today()}" value="${d.date}">${err(e, 'date')}</div>
-          <div class="field"><span class="label">משמרת</span><p class="live-kpi" style="margin:0">${api.esc(sh.start)}–${api.esc(short ? sh.fridayEnd : sh.end)}${short ? '' : ` · הארכה עד ${api.esc(sh.extendedEnd)} נרשמת כשעות נוספות`}</p></div>
+          <div class="field"><span class="label">משמרת</span><p class="live-kpi" style="margin:0">${closed ? api.esc(closed) : `${api.esc(sh.start)}–${api.esc(short ? sh.fridayEnd : sh.end)}${short ? '' : ` · הארכה עד ${api.esc(sh.extendedEnd)} נרשמת כשעות נוספות`}`}</p></div>
         </div>
-        <p class="hint">${presentCount} נוכחים · ${lateCount} נשארים עד ${api.esc(sh.extendedEnd)}. "—" = עובד שלא היה אמור לעבוד היום.</p>
+        ${closed ? '' : `<p class="hint">${presentCount} נוכחים · ${lateCount} נשארים עד ${api.esc(sh.extendedEnd)}. "—" = עובד שלא היה אמור לעבוד היום.</p>
         ${err(e, 'rows')}
-        <div class="att-list">${rows || '<div class="empty">אין עובדים פעילים</div>'}</div>
+        <div class="att-list">${rows || '<div class="empty">אין עובדים פעילים</div>'}</div>`}
         <div class="btn-row"><button type="button" class="btn btn-primary" data-save>שמור נוכחות</button><button type="button" class="btn" data-back>ביטול</button></div>
       </section>`;
     return {
@@ -433,12 +437,12 @@
     const e = {};
     if (!d.date) e.date = 'בחר תאריך';
     else if (d.date > api.today()) e.date = 'אי אפשר לדווח על תאריך עתידי';
+    else if (K.closedDayError(d.date, C.workDays)) e.date = K.closedDayError(d.date, C.workDays);
     const marked = Object.entries(d.rows).filter(([, r]) => r.status !== 'skip');
     if (!marked.length) e.rows = 'סמן לפחות עובד אחד';
     for (const [wid, r] of marked) {
       if (r.status !== 'present') continue;
-      const h = num(r.hours);
-      if (h == null || h < 0 || h > 16) e['w-' + wid] = 'שעות: בין 0 ל-16';
+      if (K.roundAttendanceHours(r.hours) == null) e['w-' + wid] = 'שעות: בין 0 ל-16';
     }
     d.errors = e;
     if (Object.keys(e).length) {
@@ -456,7 +460,7 @@
         const present = r.status === 'present';
         st.attendance.push({
           id: Store.newId('a'), batchId, date: d.date, shift: 'morning', workerId: wid, status: r.status,
-          hours: present ? num(r.hours) : 0, overtimeHours: present && r.late ? ot : 0,
+          hours: present ? K.roundAttendanceHours(r.hours) : 0, overtimeHours: present && r.late ? ot : 0,
           machineId: r.machineId || null, createdAt: stamp,
         });
       }
@@ -527,9 +531,17 @@
           const er = {};
           if (!d.date) er.date = 'בחר תאריך';
           else if (d.date > api.today()) er.date = 'אי אפשר לדווח על תאריך עתידי';
+          else if (K.closedDayError(d.date, C.workDays)) er.date = K.closedDayError(d.date, C.workDays);
           if (!byId(s.items, d.itemId)) er.itemId = 'בחר פריט';
           const q = num(d.qty);
           if (q == null || !(q > 0)) er.qty = 'הזן כמות גדולה מ-0';
+          else if (byId(s.items, d.itemId)) {
+            // R-31: checked against the item's current stock (today), owner decision on QA-002.
+            const mi = byId(s.items, d.itemId);
+            const per = mi.productId ? Number((byId(s.products, mi.productId) || {}).unitsPerCarton) || 1 : 1;
+            const have = K.stockShortfall(mi, s.stockMoves, s.productionLogs, api.today(), per, d.type, q);
+            if (have != null) er.qty = `אין מספיק במלאי: יש ${Number.isInteger(have) ? api.fmt.int(have) : api.fmt.dec(have, 2)} ${mi.unit}`;
+          }
           d.errors = er;
           if (Object.keys(er).length) return api.render();
           const item = byId(s.items, d.itemId);
