@@ -65,6 +65,26 @@
     return Math.max(0, end - start);
   }
 
+  // R-03: the bakery is closed on Saturday (the day outside workDays). Refusal sentence, or null.
+  function closedDayError(date, workDays) {
+    return date && !isWorkDay(date, workDays) ? 'המאפייה סגורה בשבת. בחר יום עבודה, ראשון עד שישי' : null;
+  }
+
+  // R-03: default date of the entry forms: today, or the last work day before it (Saturday -> Friday).
+  function entryDate(today, workDays) {
+    let d = today;
+    for (let i = 0; i < 7 && !isWorkDay(d, workDays); i++) d = addDays(d, -1);
+    return d;
+  }
+
+  // R-15: attendance hours are 0 to 16, checked before rounding (16.2 is refused); an in-range
+  // value is rounded to the nearest half hour, half up. Returns the hours to save, or null when refused.
+  function roundAttendanceHours(value) {
+    const h = value === '' || value == null ? NaN : Number(value);
+    if (!Number.isFinite(h) || h < 0 || h > 16) return null;
+    return Math.floor(h * 2 + 0.5) / 2;
+  }
+
   function workDaysBetween(from, to, workDays) {
     return dateList(from, to).filter((d) => isWorkDay(d, workDays)).length;
   }
@@ -286,6 +306,15 @@
     return applyEvents(itemEvents(item, moves, prodLogs, asOf, unitsPerCarton));
   }
 
+  // R-31: an out or scrap movement may not take the item's current stock (as of asOf) below 0.
+  // Returns the current stock when the movement is refused, null when it is allowed.
+  // 1e-9 absorbs float noise so a movement that leaves exactly 0 is accepted.
+  function stockShortfall(item, moves, prodLogs, asOf, unitsPerCarton, type, qty) {
+    if (type !== 'out' && type !== 'scrap') return null;
+    const cur = itemStock(item, moves, prodLogs, asOf, unitsPerCarton);
+    return cur - (Number(qty) || 0) < -1e-9 ? cur : null;
+  }
+
   // Average daily outflow (out + scrap). With workDays, divides by working days only.
   function avgDailyUsage(moves, asOf, lookbackDays, workDays) {
     const from = addDays(asOf, -(lookbackDays - 1));
@@ -342,11 +371,11 @@
 
   return {
     toISO, parseISO, addDays, dateList, periodRange, previousRange, inRange,
-    timeToMinutes, isWorkDay, dayMinutes, workDaysBetween,
+    timeToMinutes, isWorkDay, dayMinutes, workDaysBetween, closedDayError, entryDate, roundAttendanceHours,
     statusHigh, statusLow, groupBy,
     logDowntime, sumProduction, productionRatios, productionSummary, dailyByMachine, cartonsOf,
     laborCost, attendanceSummary, workerSummary,
     productSummary,
-    itemStock, avgDailyUsage, inventorySummary, countAccuracy, moveTotals,
+    itemStock, stockShortfall, avgDailyUsage, inventorySummary, countAccuracy, moveTotals,
   };
 });
